@@ -12,9 +12,26 @@ typedef struct{
 	int DestScale;
 }View_port;
 
-static WORD GlobalRunning;
+static int GlobalRunning;
 static View_port GlobalViewPort;
 
+static void
+UpdateAndRender(View_port* ViewPort){
+	unsigned char* buffer = (unsigned char*) ViewPort->BitmapImage;
+	int pitch = ViewPort->ViewportWidth * ViewPort->BytesPerPixel;
+
+	for(int col =0; col < ViewPort->ViewportHeight; col++){
+		int* pixels = (int*) buffer;
+		for(int row = 0; row < ViewPort->ViewportWidth; row++){
+			*pixels = 0x000000FF; //0xAARRGGBB
+			pixels++;
+		}
+		buffer+=pitch;
+	}
+}
+
+
+/* ====================== Rendering ======================== */
 static void
 Renderer(HDC DeviceContext,View_port* CurrViewPort){
 	StretchDIBits(DeviceContext,
@@ -70,9 +87,10 @@ KeyboardProcessing(void){
 
 /* ====================== Window Creation ====================== */
 inline DWORD
-Win32CreateWindow(DWORD WindowWidth, DWORD WindowHeight,
+Win32CreateWindow(DWORD ClientWidth, DWORD ClientHeight,
 				  char* Title, HINSTANCE Instance,HWND* Window){
-	WNDCLASSA Win32WinClass;
+
+	WNDCLASSA Win32WinClass = {0};
 	Win32WinClass.style = CS_HREDRAW | CS_VREDRAW;
 	Win32WinClass.lpfnWndProc = MainWindowCallback;
 	Win32WinClass.cbClsExtra = 0;
@@ -88,6 +106,12 @@ Win32CreateWindow(DWORD WindowWidth, DWORD WindowHeight,
 	DWORD Win32WindowStyle = (WS_VISIBLE| WS_OVERLAPPED| 
 						  WS_CAPTION| WS_SYSMENU |
 						  WS_BORDER | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+
+	RECT WindowRect = {0,0,ClientWidth,ClientHeight};
+	AdjustWindowRect(&WindowRect,Win32WindowStyle,0);
+
+	int WindowWidth = WindowRect.right - WindowRect.left;
+	int WindowHeight = WindowRect.bottom - WindowRect.top;
 
 	*Window = CreateWindowExA(
 						0,
@@ -106,20 +130,20 @@ int WinMain(
   LPSTR     lpCmdLine,
   int       nShowCmd
 ){
-	int ScreenWidth = 500;
-	int ScreenHeight = 500;
+	int ClientWidth = 500;
+	int ClientHeight = 500;
 	char* Title = "3D Software Renderer";
 	int FramePerSec = 30;
 	float DeltaTime = 1.0f/FramePerSec;
 	HWND Window = 0;
 
-	if(Win32CreateWindow(ScreenWidth,ScreenHeight,Title,Instance,&Window) == 0){
+	if(Win32CreateWindow(ClientWidth,ClientHeight,Title,Instance,&Window) == 0){
 		OutputDebugStringA("[platform layer] error: cannot create window\n");
 		return 1;
 	}
 
-	GlobalViewPort.ViewportWidth = ScreenWidth;
-	GlobalViewPort.ViewportHeight = ScreenHeight;
+	GlobalViewPort.ViewportWidth = ClientWidth;
+	GlobalViewPort.ViewportHeight = ClientHeight;
 	GlobalViewPort.BytesPerPixel = 4;
 	GlobalViewPort.DestScale = 1;
 
@@ -146,25 +170,31 @@ int WinMain(
 		KeyboardProcessing();
 
 		HDC DeviceContext = GetDC(Window);
+		UpdateAndRender(&GlobalViewPort);
 		Renderer(DeviceContext,&GlobalViewPort);
 		ReleaseDC(Window,DeviceContext);
 
+
+		/* Fixed DeltaTime Logic */
 		LARGE_INTEGER EndCounter;
 		QueryPerformanceCounter(&EndCounter);
 		LONGLONG ElapsedTicks = EndCounter.QuadPart - StartCounter.QuadPart;
-		float ElapsedSeconds = (float) ElapsedTicks/ Frequency.QuadPart;
+		float ElapsedSeconds = (float)ElapsedTicks / Frequency.QuadPart; // NOTE: use f64 when fps >= 144
 		if(ElapsedSeconds < DeltaTime){
-			DWORD SleepTimeMs = (DWORD)((DeltaTime - ElapsedSeconds)*1000);
-			if(SleepIsGranular) Sleep(SleepTimeMs);
-			else OutputDebugStringA("Time is not granular \n");
+			DWORD SleepTimeMs = (int)((DeltaTime - ElapsedSeconds)*1000);
+			if(SleepIsGranular && SleepTimeMs > 0) Sleep(SleepTimeMs-1);
 
+			while(ElapsedSeconds < DeltaTime){
+				QueryPerformanceCounter(&EndCounter);
+				ElapsedTicks = EndCounter.QuadPart - StartCounter.QuadPart;
+				ElapsedSeconds = (float) ElapsedTicks/ (float)Frequency.QuadPart;
+			}
 			/*
 			char buffer[256];
-			float total_ellips_time = ElapsedSeconds*1000 + SleepTimeMs;
-			sprintf_s(buffer,sizeof(buffer),"Total Ellaps Time : %f ms\n",total_ellips_time);
+			sprintf_s(buffer,sizeof(buffer),"Total Ellaps Time : %.4fs :%d\n",ElapsedSeconds,SleepTimeMs);
 			OutputDebugStringA(buffer);
 			*/
-		}
+		}else OutputDebugStringA("Elapsed time is greater\n");
 		StartCounter = EndCounter;
 	}
 
