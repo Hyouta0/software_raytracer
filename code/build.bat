@@ -1,9 +1,15 @@
 @echo off
 
-set compiler_flags=-nologo -Zi  -Od -MTd -W4 -WX
+set compiler_flags=/nologo /Zi  /Od /MTd /W4 /WX
 REM  -disable banners -debug info '.pdb' -disable optimizations -enable intrinsic fun -all warning -warning as error
 
 IF NOT EXIST ..\build mkdir ..\build
 pushd ..\build
-cl %compiler_flags% ..\code\win32_platform.c /Fe:3d_software_renderer.exe  /link user32.lib Gdi32.lib Kernel32.lib Winmm.lib
+del *.obj *.pdb *.ilk *.dll > NUL 2>NUL
+REM Build renderer DLL file
+cl %compiler_flags% /DEXPORT /LD /Fmrenderer.map ..\code\renderer.c ^
+/link /OUT:renderer.dll /INCREMENTAL:NO /PDB:renderer_%random%.pdb
+REM Build Bibary File .exe
+cl %compiler_flags% /DIMPORT /Fe:3d_software_renderer.exe ..\code\win32_platform.c ^
+/link user32.lib Gdi32.lib Kernel32.lib Winmm.lib
 popd

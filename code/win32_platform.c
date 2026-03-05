@@ -1,48 +1,67 @@
 #include <windows.h>
 #include <stdio.h>
-//TODO: 1. basic software renderer
+#include "renderer.h"
 //      3. hot reload code
 
 typedef struct{
 	BITMAPINFO BitmapInfo;
 	void* BitmapImage;
-	int ViewportWidth;
-	int ViewportHeight;
+	int Width;
+	int Height;
 	int BytesPerPixel;
 	int DestScale;
-}View_port;
+}ScreenBuffer;
+
+#define CREATE_UPDATE_AND_RENDER(name) void name(Viewport* viewport)
+typedef CREATE_UPDATE_AND_RENDER(UpdateAndRenderFunc);
+
+typedef struct{
+	HMODULE RendererDll;
+	UpdateAndRenderFunc* UpdateAndRender;
+}RendererFunctions;
 
 static int GlobalRunning;
-static View_port GlobalViewPort;
+static ScreenBuffer GlobalScreenBuffer;
+
+/* ========================= Hod reload Renderer =============== */
 
 static void
-UpdateAndRender(View_port* ViewPort){
-	unsigned char* buffer = (unsigned char*) ViewPort->BitmapImage;
-	int pitch = ViewPort->ViewportWidth * ViewPort->BytesPerPixel;
-
-	for(int col =0; col < ViewPort->ViewportHeight; col++){
-		int* pixels = (int*) buffer;
-		for(int row = 0; row < ViewPort->ViewportWidth; row++){
-			*pixels = 0x000000FF; //0xAARRGGBB
-			pixels++;
-		}
-		buffer+=pitch;
+LoadRendererFunctions(char* DllPath ,RendererFunctions *RenderFuncs){
+	RenderFuncs->RendererDll = LoadLibraryA(DllPath);
+	if(RenderFuncs->RendererDll){
+		RenderFuncs->UpdateAndRender =
+			(UpdateAndRenderFunc*)GetProcAddress(RenderFuncs->RendererDll,"update_and_render");
+#if DEBUG
+		if(!RenderFuncs->UpdateAndRender) OutputDebugStringA("cannot find update&render func\n");
+#endif
 	}
+#if DEBUG 
+	else OutputDebugStringA("cannot load renderer.dll\n");
+#endif
+
+}
+
+static void
+FreeRendererFunctions(RendererFunctions *RenderFuncs){
+	FreeLibrary(RenderFuncs->RendererDll);
+	RenderFuncs->RendererDll = 0;
+	RenderFuncs->UpdateAndRender = 0;
+
 }
 
 
-/* ====================== Rendering ======================== */
-static void
-Renderer(HDC DeviceContext,View_port* CurrViewPort){
+/* ====================== Write to Screen ====================== */
+inline void
+WriteToScreen(HDC DeviceContext,ScreenBuffer* CurrScreenBuffer){
 	StretchDIBits(DeviceContext,
 						0,0,
-						CurrViewPort->DestScale*CurrViewPort->ViewportWidth, 
-						CurrViewPort->DestScale*CurrViewPort->ViewportHeight,
+						CurrScreenBuffer->DestScale*CurrScreenBuffer->Width, 
+						CurrScreenBuffer->DestScale*CurrScreenBuffer->Height,
 						0,0,
-						CurrViewPort->ViewportWidth, 
-						CurrViewPort->ViewportHeight,
-						CurrViewPort->BitmapImage,
-						&CurrViewPort->BitmapInfo,
+						CurrScreenBuffer->Width, 
+						CurrScreenBuffer->Height,
+						CurrScreenBuffer->BitmapImage,
+						&CurrScreenBuffer->BitmapInfo,
 						DIB_RGB_COLORS,SRCCOPY);
 	OutputDebugStringA("In Side renderer\n");
 }
@@ -60,7 +79,7 @@ MainWindowCallback(HWND Window, UINT Message, WPARAM wParam, LPARAM lParam){
 		case WM_PAINT:{
 			PAINTSTRUCT Paint;
 			HDC DeviceContext = BeginPaint(Window,&Paint);
-			Renderer(DeviceContext,&GlobalViewPort);
+			WriteToScreen(DeviceContext,&GlobalScreenBuffer);
 			EndPaint(Window,&Paint);
 		}break;
 		default:{
@@ -142,21 +161,21 @@ int WinMain(
 		return 1;
 	}
 
-	GlobalViewPort.ViewportWidth = ClientWidth;
-	GlobalViewPort.ViewportHeight = ClientHeight;
-	GlobalViewPort.BytesPerPixel = 4;
-	GlobalViewPort.DestScale = 1;
+	GlobalScreenBuffer.Width = ClientWidth;
+	GlobalScreenBuffer.Height = ClientHeight;
+	GlobalScreenBuffer.BytesPerPixel = 4;
+	GlobalScreenBuffer.DestScale = 1;
 
-	GlobalViewPort.BitmapInfo.bmiHeader.biSize = sizeof(GlobalViewPort.BitmapInfo.bmiHeader);
-	GlobalViewPort.BitmapInfo.bmiHeader.biWidth = GlobalViewPort.ViewportWidth;
-	GlobalViewPort.BitmapInfo.bmiHeader.biHeight = -GlobalViewPort.ViewportHeight;
-	GlobalViewPort.BitmapInfo.bmiHeader.biPlanes = 1;
-	GlobalViewPort.BitmapInfo.bmiHeader.biBitCount = (WORD)GlobalViewPort.BytesPerPixel*8;
-	GlobalViewPort.BitmapInfo.bmiHeader.biCompression = BI_RGB;
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biSize = sizeof(GlobalScreenBuffer.BitmapInfo.bmiHeader);
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biWidth = GlobalScreenBuffer.Width;
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biHeight = -GlobalScreenBuffer.Height;
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biPlanes = 1;
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biBitCount = (WORD)GlobalScreenBuffer.BytesPerPixel*8;
+	GlobalScreenBuffer.BitmapInfo.bmiHeader.biCompression = BI_RGB;
 
-	DWORD BitmapImageSize = GlobalViewPort.ViewportHeight * GlobalViewPort.ViewportWidth 
-							*GlobalViewPort.BytesPerPixel;
-	GlobalViewPort.BitmapImage = VirtualAlloc(0,BitmapImageSize,MEM_COMMIT | MEM_RESERVE,PAGE_READWRITE);
+	DWORD BitmapImageSize = GlobalScreenBuffer.Height * GlobalScreenBuffer.Width 
+							*GlobalScreenBuffer.BytesPerPixel;
+	GlobalScreenBuffer.BitmapImage = VirtualAlloc(0,BitmapImageSize,MEM_COMMIT | MEM_RESERVE,PAGE_READWRITE);
 
 	int DesiredSchedulerMs = 1;
 	int SleepIsGranular = (timeBeginPeriod(DesiredSchedulerMs) == TIMERR_NOERROR);
@@ -166,12 +185,21 @@ int WinMain(
 	LARGE_INTEGER StartCounter;
 	QueryPerformanceFrequency(&Frequency);
 	QueryPerformanceCounter(&StartCounter);
+
+	Viewport viewport = {0};
+	viewport.bytes_per_pixel = GlobalScreenBuffer.BytesPerPixel;
+	viewport.height = GlobalScreenBuffer.Height;
+	viewport.width = GlobalScreenBuffer.Width;
+	viewport.pixel_buffer = GlobalScreenBuffer.BitmapImage;
+
+	RendererFunctions RdrFuncs = {0};
+	LoadRendererFunctions("renderer.dll",&RdrFuncs);
 	while(GlobalRunning){
 		KeyboardProcessing();
 
 		HDC DeviceContext = GetDC(Window);
-		UpdateAndRender(&GlobalViewPort);
-		Renderer(DeviceContext,&GlobalViewPort);
+		RdrFuncs.UpdateAndRender(&viewport);
+		WriteToScreen(DeviceContext,&GlobalScreenBuffer);
 		ReleaseDC(Window,DeviceContext);
 
 
@@ -197,11 +225,12 @@ int WinMain(
 		}else OutputDebugStringA("Elapsed time is greater\n");
 		StartCounter = EndCounter;
 	}
-
+	FreeRendererFunctions(&RdrFuncs);
 	// Un-used Variables 
 	PrevInstance;
 	lpCmdLine;
 	nShowCmd;
+
 
 	return 0;
 }
