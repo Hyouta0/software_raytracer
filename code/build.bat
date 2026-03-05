@@ -10,6 +10,6 @@ REM Build renderer DLL file
 cl %compiler_flags% /DEXPORT /LD /Fmrenderer.map ..\code\renderer.c ^
 /link /OUT:renderer.dll /INCREMENTAL:NO /PDB:renderer_%random%.pdb
 REM Build Bibary File .exe
-cl %compiler_flags% /DIMPORT /Fe:3d_software_renderer.exe ..\code\win32_platform.c ^
+cl %compiler_flags% /DIMPORT /DDEBUG /Fe:3d_software_renderer.exe ..\code\win32_platform.c ^
 /link user32.lib Gdi32.lib Kernel32.lib Winmm.lib
 popd

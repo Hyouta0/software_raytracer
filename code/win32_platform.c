@@ -16,7 +16,7 @@ typedef struct{
 typedef CREATE_UPDATE_AND_RENDER(UpdateAndRenderFunc);
 
 typedef struct{
-	HMODULE RendererDll;
+	HMODULE rendererDll;
 	UpdateAndRenderFunc* UpdateAndRender;
 }RendererFunctions;
 
@@ -24,15 +24,35 @@ static int GlobalRunning;
 static ScreenBuffer GlobalScreenBuffer;
 
 /* ========================= Hod reload Renderer =============== */
+inline FILETIME
+GetDllFileTime(char* filePath){
+	WIN32_FILE_ATTRIBUTE_DATA fileData;
+	GetFileAttributesExA(filePath, GetFileExInfoStandard, &fileData);
+	return fileData.ftLastWriteTime;
+}
 
 static void
-LoadRendererFunctions(char* DllPath ,RendererFunctions *RenderFuncs){
-	RenderFuncs->RendererDll = LoadLibraryA(DllPath);
-	if(RenderFuncs->RendererDll){
-		RenderFuncs->UpdateAndRender =
-			(UpdateAndRenderFunc*)GetProcAddress(RenderFuncs->RendererDll,"update_and_render");
+FreeRendererFunctions(RendererFunctions *rendererFunctions){
+	FreeLibrary(rendererFunctions->rendererDll);
+	rendererFunctions->rendererDll = 0;
+	rendererFunctions->UpdateAndRender = 0;
+
+}
+
+static void
+LoadRendererFunctions(char* dllPath,char* tmpDllPath,RendererFunctions *renderFunctions){
+	if(renderFunctions->rendererDll) FreeRendererFunctions(renderFunctions);
+	BOOL copyDone = 0;
+	while(!copyDone){
+	copyDone = CopyFile(dllPath,tmpDllPath,0);
+	}
+
+	renderFunctions->rendererDll = LoadLibraryA(tmpDllPath);
+	if(renderFunctions->rendererDll){
+		renderFunctions->UpdateAndRender =
+			(UpdateAndRenderFunc*)GetProcAddress(renderFunctions->rendererDll,"update_and_render");
 #if DEBUG
-		if(!RenderFuncs->UpdateAndRender) OutputDebugStringA("cannot find update&render func\n");
+		if(!renderFunctions->UpdateAndRender) OutputDebugStringA("cannot find update&render func\n");
 #endif
 	}
 #if DEBUG 
@@ -41,13 +61,6 @@ LoadRendererFunctions(char* DllPath ,RendererFunctions *RenderFuncs){
 
 }
 
-static void
-FreeRendererFunctions(RendererFunctions *RenderFuncs){
-	FreeLibrary(RenderFuncs->RendererDll);
-	RenderFuncs->RendererDll = 0;
-	RenderFuncs->UpdateAndRender = 0;
-
-}
 
 
 /* ====================== Write to Screen ====================== */
@@ -192,13 +205,43 @@ int WinMain(
 	viewport.width = GlobalScreenBuffer.Width;
 	viewport.pixel_buffer = GlobalScreenBuffer.BitmapImage;
 
-	RendererFunctions RdrFuncs = {0};
-	LoadRendererFunctions("renderer.dll",&RdrFuncs);
+	/* use path of renderer.dll and create new path renderer_tmp.dll and make copy of dll*/
+	char* RendererFilepath = "renderer.dll";
+	char RendererTmpFilepath[MAX_PATH] = {0};
+	int CharIndex = 0;
+	while(RendererFilepath[CharIndex] != '\0'){
+		RendererTmpFilepath[CharIndex] = RendererFilepath[CharIndex];
+		CharIndex++;
+	}
+	while(CharIndex >0 && RendererTmpFilepath[CharIndex] != '.'){
+		CharIndex--;
+	}
+	char* tempExtensions = "_tmp.dll";
+	for(int i = 0; tempExtensions[i] != '\0';i++){
+		RendererTmpFilepath[CharIndex++] = tempExtensions[i];
+	}
+	RendererTmpFilepath[CharIndex] = '\0';
+
+	FILETIME dllFileTime = GetDllFileTime(RendererFilepath);
+
+	RendererFunctions renderer = {0};
+	LoadRendererFunctions(RendererFilepath,RendererTmpFilepath,&renderer);
+
 	while(GlobalRunning){
+		/* hot reloading */
+		FILETIME tmpDllFileTime = GetDllFileTime(RendererFilepath);
+		if(CompareFileTime(&dllFileTime,&tmpDllFileTime)){
+			LoadRendererFunctions(RendererFilepath,RendererTmpFilepath,&renderer);
+			dllFileTime = tmpDllFileTime;
+#if DEBUG
+			OutputDebugStringA("reloading Dll\n");
+#endif
+		}
+		/*  */
 		KeyboardProcessing();
 
 		HDC DeviceContext = GetDC(Window);
-		RdrFuncs.UpdateAndRender(&viewport);
+		renderer.UpdateAndRender(&viewport);
 		WriteToScreen(DeviceContext,&GlobalScreenBuffer);
 		ReleaseDC(Window,DeviceContext);
 
@@ -225,7 +268,7 @@ int WinMain(
 		}else OutputDebugStringA("Elapsed time is greater\n");
 		StartCounter = EndCounter;
 	}
-	FreeRendererFunctions(&RdrFuncs);
+	FreeRendererFunctions(&renderer);
 	// Un-used Variables 
 	PrevInstance;
 	lpCmdLine;
