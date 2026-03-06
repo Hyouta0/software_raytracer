@@ -12,7 +12,7 @@ typedef struct{
 	int DestScale;
 }ScreenBuffer;
 
-#define CREATE_UPDATE_AND_RENDER(name) void name(Viewport* viewport)
+#define CREATE_UPDATE_AND_RENDER(name) void name(Canvas* canvas)
 typedef CREATE_UPDATE_AND_RENDER(UpdateAndRenderFunc);
 
 typedef struct{
@@ -199,11 +199,11 @@ int WinMain(
 	QueryPerformanceFrequency(&Frequency);
 	QueryPerformanceCounter(&StartCounter);
 
-	Viewport viewport = {0};
-	viewport.bytes_per_pixel = GlobalScreenBuffer.BytesPerPixel;
-	viewport.height = GlobalScreenBuffer.Height;
-	viewport.width = GlobalScreenBuffer.Width;
-	viewport.pixel_buffer = GlobalScreenBuffer.BitmapImage;
+	Canvas canvas = {0};
+	canvas.bytes_per_pixel = GlobalScreenBuffer.BytesPerPixel;
+	canvas.height = GlobalScreenBuffer.Height;
+	canvas.width = GlobalScreenBuffer.Width;
+	canvas.pixel_buffer = GlobalScreenBuffer.BitmapImage;
 
 	/* use path of renderer.dll and create new path renderer_tmp.dll and make copy of dll*/
 	char* RendererFilepath = "renderer.dll";
@@ -241,7 +241,7 @@ int WinMain(
 		KeyboardProcessing();
 
 		HDC DeviceContext = GetDC(Window);
-		renderer.UpdateAndRender(&viewport);
+		renderer.UpdateAndRender(&canvas);
 		WriteToScreen(DeviceContext,&GlobalScreenBuffer);
 		ReleaseDC(Window,DeviceContext);
 

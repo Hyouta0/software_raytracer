@@ -4,11 +4,11 @@
 #include "defines.h"
 
 typedef struct{
-	void* pixel_buffer;
-	i32 bytes_per_pixel;
 	i32 height;
 	i32 width;
-}Viewport;
+	i32 bytes_per_pixel;
+	void* pixel_buffer;
+}Canvas;
 
 
 
