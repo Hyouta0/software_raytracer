@@ -1,8 +1,8 @@
 @echo off
 
-set compiler_flags=/nologo /Zi  /Od /MTd /W4 /WX
+set compiler_flags=/nologo /Zi  /Od /MTd /W4 /WX /wd4201
 REM  -disable banners -debug info '.pdb' -disable optimizations -enable intrinsic fun -all warning -warning as error
-
+REM  -disable nameless struct warning
 IF NOT EXIST ..\build mkdir ..\build
 pushd ..\build
 del *.obj *.pdb *.ilk *.dll > NUL 2>NUL
