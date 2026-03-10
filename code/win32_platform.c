@@ -4,12 +4,12 @@
 //      3. hot reload code
 
 typedef struct{
-	BITMAPINFO BitmapInfo;
-	void* BitmapImage;
-	int Width;
-	int Height;
-	int BytesPerPixel;
-	int DestScale;
+	BITMAPINFO bitmapInfo;
+	void* bitmapImage;
+	int width;
+	int height;
+	int bytesPerPixel;
+	int destScale;
 }ScreenBuffer;
 
 #define CREATE_UPDATE_AND_RENDER(name) void name(Canvas* canvas)
@@ -20,8 +20,8 @@ typedef struct{
 	UpdateAndRenderFunc* UpdateAndRender;
 }RendererFunctions;
 
-static int GlobalRunning;
-static ScreenBuffer GlobalScreenBuffer;
+static int globalRunning;
+static ScreenBuffer globalScreenBuffer;
 
 /* ========================= Hod reload Renderer =============== */
 inline FILETIME
@@ -65,38 +65,38 @@ LoadRendererFunctions(char* dllPath,char* tmpDllPath,RendererFunctions *renderFu
 
 /* ====================== Write to Screen ====================== */
 inline void
-WriteToScreen(HDC DeviceContext,ScreenBuffer* CurrScreenBuffer){
-	StretchDIBits(DeviceContext,
+WriteToScreen(HDC deviceContext,ScreenBuffer* screenBuffer){
+	StretchDIBits(deviceContext,
 						0,0,
-						CurrScreenBuffer->DestScale*CurrScreenBuffer->Width, 
-						CurrScreenBuffer->DestScale*CurrScreenBuffer->Height,
+						screenBuffer->destScale*screenBuffer->width, 
+						screenBuffer->destScale*screenBuffer->height,
 						0,0,
-						CurrScreenBuffer->Width, 
-						CurrScreenBuffer->Height,
-						CurrScreenBuffer->BitmapImage,
-						&CurrScreenBuffer->BitmapInfo,
+						screenBuffer->width, 
+						screenBuffer->height,
+						screenBuffer->bitmapImage,
+						&screenBuffer->bitmapInfo,
 						DIB_RGB_COLORS,SRCCOPY);
 	OutputDebugStringA("In Side renderer\n");
 }
 
 /* ==================== Win Call back ========================= */
 LRESULT CALLBACK
-MainWindowCallback(HWND Window, UINT Message, WPARAM wParam, LPARAM lParam){
+MainWindowCallback(HWND window, UINT msg, WPARAM wParam, LPARAM lParam){
 	LRESULT Result = 0;
-	switch(Message){
+	switch(msg){
 		case WM_DESTROY:
 		case WM_CLOSE:{
 			OutputDebugStringA("Closing Window\n");
-			GlobalRunning = 0;
+			globalRunning = 0;
 		}break;
 		case WM_PAINT:{
 			PAINTSTRUCT Paint;
-			HDC DeviceContext = BeginPaint(Window,&Paint);
-			WriteToScreen(DeviceContext,&GlobalScreenBuffer);
-			EndPaint(Window,&Paint);
+			HDC deviceContext = BeginPaint(window,&Paint);
+			WriteToScreen(deviceContext,&globalScreenBuffer);
+			EndPaint(window,&Paint);
 		}break;
 		default:{
-			Result = DefWindowProc(Window,Message,wParam,lParam);
+			Result = DefWindowProc(window,msg,wParam,lParam);
 		}break;
 	}
 	return Result;
@@ -119,14 +119,14 @@ KeyboardProcessing(void){
 
 /* ====================== Window Creation ====================== */
 inline DWORD
-Win32CreateWindow(DWORD ClientWidth, DWORD ClientHeight,
-				  char* Title, HINSTANCE Instance,HWND* Window){
+Win32CreateWindow(DWORD clientWidth, DWORD clientHeight,
+				  char* title, HINSTANCE instance,HWND* window){
 
 	WNDCLASSA Win32WinClass = {0};
 	Win32WinClass.style = CS_HREDRAW | CS_VREDRAW;
 	Win32WinClass.lpfnWndProc = MainWindowCallback;
 	Win32WinClass.cbClsExtra = 0;
-	Win32WinClass.hInstance = Instance;
+	Win32WinClass.hInstance = instance;
 	Win32WinClass.hIcon = 0;
 	Win32WinClass.hCursor = 0;//LoadCursorA(0,IDC_ARROW);
 	Win32WinClass.hbrBackground = 0;
@@ -139,99 +139,99 @@ Win32CreateWindow(DWORD ClientWidth, DWORD ClientHeight,
 						  WS_CAPTION| WS_SYSMENU |
 						  WS_BORDER | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
 
-	RECT WindowRect = {0,0,ClientWidth,ClientHeight};
-	AdjustWindowRect(&WindowRect,Win32WindowStyle,0);
+	RECT windowRect = {0,0,clientWidth,clientHeight};
+	AdjustWindowRect(&windowRect,Win32WindowStyle,0);
 
-	int WindowWidth = WindowRect.right - WindowRect.left;
-	int WindowHeight = WindowRect.bottom - WindowRect.top;
+	int windowWidth = windowRect.right - windowRect.left;
+	int windowHeight = windowRect.bottom - windowRect.top;
 
-	*Window = CreateWindowExA(
+	*window = CreateWindowExA(
 						0,
 						Win32WinClass.lpszClassName,
-						Title,
+						title,
 						Win32WindowStyle,
 						CW_USEDEFAULT,CW_USEDEFAULT,
-						WindowWidth, WindowHeight,
-						0,0,Instance,0);
-	return (*Window != 0);
+						windowWidth, windowHeight,
+						0,0,instance,0);
+	return (*window != 0);
 }
 /* ======================== Code Entry Point ================ */
 int WinMain(
-  HINSTANCE Instance,
-  HINSTANCE PrevInstance,
+  HINSTANCE instance,
+  HINSTANCE prevInstance,
   LPSTR     lpCmdLine,
   int       nShowCmd
 ){
-	int ClientWidth = 500;
-	int ClientHeight = 500;
-	char* Title = "3D Software Renderer";
-	int FramePerSec = 30;
-	float DeltaTime = 1.0f/FramePerSec;
-	HWND Window = 0;
+	int clientWidth = 500;
+	int clientHeight = 500;
+	char* title = "3D Software Renderer";
+	int framePerSec = 30;
+	float deltaTime = 1.0f/framePerSec;
+	HWND window = 0;
 
-	if(Win32CreateWindow(ClientWidth,ClientHeight,Title,Instance,&Window) == 0){
+	if(Win32CreateWindow(clientWidth,clientHeight,title,instance,&window) == 0){
 		OutputDebugStringA("[platform layer] error: cannot create window\n");
 		return 1;
 	}
 
-	GlobalScreenBuffer.Width = ClientWidth;
-	GlobalScreenBuffer.Height = ClientHeight;
-	GlobalScreenBuffer.BytesPerPixel = 4;
-	GlobalScreenBuffer.DestScale = 1;
+	globalScreenBuffer.width = clientWidth;
+	globalScreenBuffer.height = clientHeight;
+	globalScreenBuffer.bytesPerPixel = 4;
+	globalScreenBuffer.destScale = 1;
 
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biSize = sizeof(GlobalScreenBuffer.BitmapInfo.bmiHeader);
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biWidth = GlobalScreenBuffer.Width;
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biHeight = -GlobalScreenBuffer.Height;
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biPlanes = 1;
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biBitCount = (WORD)GlobalScreenBuffer.BytesPerPixel*8;
-	GlobalScreenBuffer.BitmapInfo.bmiHeader.biCompression = BI_RGB;
+	globalScreenBuffer.bitmapInfo.bmiHeader.biSize = sizeof(globalScreenBuffer.bitmapInfo.bmiHeader);
+	globalScreenBuffer.bitmapInfo.bmiHeader.biWidth = globalScreenBuffer.width;
+	globalScreenBuffer.bitmapInfo.bmiHeader.biHeight = -globalScreenBuffer.height;
+	globalScreenBuffer.bitmapInfo.bmiHeader.biPlanes = 1;
+	globalScreenBuffer.bitmapInfo.bmiHeader.biBitCount = (WORD)globalScreenBuffer.bytesPerPixel*8;
+	globalScreenBuffer.bitmapInfo.bmiHeader.biCompression = BI_RGB;
 
-	DWORD BitmapImageSize = GlobalScreenBuffer.Height * GlobalScreenBuffer.Width 
-							*GlobalScreenBuffer.BytesPerPixel;
-	GlobalScreenBuffer.BitmapImage = VirtualAlloc(0,BitmapImageSize,MEM_COMMIT | MEM_RESERVE,PAGE_READWRITE);
+	DWORD bitmapImageSize = globalScreenBuffer.height * globalScreenBuffer.width 
+							*globalScreenBuffer.bytesPerPixel;
+	globalScreenBuffer.bitmapImage = VirtualAlloc(0,bitmapImageSize,MEM_COMMIT | MEM_RESERVE,PAGE_READWRITE);
 
 	int DesiredSchedulerMs = 1;
-	int SleepIsGranular = (timeBeginPeriod(DesiredSchedulerMs) == TIMERR_NOERROR);
+	int sleepIsGranular = (timeBeginPeriod(DesiredSchedulerMs) == TIMERR_NOERROR);
 
-	GlobalRunning = 1;
-	LARGE_INTEGER Frequency;
-	LARGE_INTEGER StartCounter;
-	QueryPerformanceFrequency(&Frequency);
-	QueryPerformanceCounter(&StartCounter);
+	globalRunning = 1;
+	LARGE_INTEGER frequency;
+	LARGE_INTEGER startCounter;
+	QueryPerformanceFrequency(&frequency);
+	QueryPerformanceCounter(&startCounter);
 
 	Canvas canvas = {0};
-	canvas.bytes_per_pixel = GlobalScreenBuffer.BytesPerPixel;
-	canvas.height = GlobalScreenBuffer.Height;
-	canvas.width = GlobalScreenBuffer.Width;
-	canvas.pixel_buffer = GlobalScreenBuffer.BitmapImage;
+	canvas.bytes_per_pixel = globalScreenBuffer.bytesPerPixel;
+	canvas.height = globalScreenBuffer.height;
+	canvas.width = globalScreenBuffer.width;
+	canvas.pixel_buffer = globalScreenBuffer.bitmapImage;
 
 	/* use path of renderer.dll and create new path renderer_tmp.dll and make copy of dll*/
-	char* RendererFilepath = "renderer.dll";
-	char RendererTmpFilepath[MAX_PATH] = {0};
-	int CharIndex = 0;
-	while(RendererFilepath[CharIndex] != '\0'){
-		RendererTmpFilepath[CharIndex] = RendererFilepath[CharIndex];
-		CharIndex++;
+	char* rendererFilepath = "renderer.dll";
+	char rendererTmpFilepath[MAX_PATH] = {0};
+	int charIndex = 0;
+	while(rendererFilepath[charIndex] != '\0'){
+		rendererTmpFilepath[charIndex] = rendererFilepath[charIndex];
+		charIndex++;
 	}
-	while(CharIndex >0 && RendererTmpFilepath[CharIndex] != '.'){
-		CharIndex--;
+	while(charIndex >0 && rendererTmpFilepath[charIndex] != '.'){
+		charIndex--;
 	}
 	char* tempExtensions = "_tmp.dll";
 	for(int i = 0; tempExtensions[i] != '\0';i++){
-		RendererTmpFilepath[CharIndex++] = tempExtensions[i];
+		rendererTmpFilepath[charIndex++] = tempExtensions[i];
 	}
-	RendererTmpFilepath[CharIndex] = '\0';
+	rendererTmpFilepath[charIndex] = '\0';
 
-	FILETIME dllFileTime = GetDllFileTime(RendererFilepath);
+	FILETIME dllFileTime = GetDllFileTime(rendererFilepath);
 
 	RendererFunctions renderer = {0};
-	LoadRendererFunctions(RendererFilepath,RendererTmpFilepath,&renderer);
+	LoadRendererFunctions(rendererFilepath,rendererTmpFilepath,&renderer);
 
-	while(GlobalRunning){
+	while(globalRunning){
 		/* hot reloading */
-		FILETIME tmpDllFileTime = GetDllFileTime(RendererFilepath);
+		FILETIME tmpDllFileTime = GetDllFileTime(rendererFilepath);
 		if(CompareFileTime(&dllFileTime,&tmpDllFileTime)){
-			LoadRendererFunctions(RendererFilepath,RendererTmpFilepath,&renderer);
+			LoadRendererFunctions(rendererFilepath,rendererTmpFilepath,&renderer);
 			dllFileTime = tmpDllFileTime;
 #if DEBUG
 			OutputDebugStringA("reloading Dll\n");
@@ -240,25 +240,25 @@ int WinMain(
 		/*  */
 		KeyboardProcessing();
 
-		HDC DeviceContext = GetDC(Window);
+		HDC deviceContext = GetDC(window);
 		renderer.UpdateAndRender(&canvas);
-		WriteToScreen(DeviceContext,&GlobalScreenBuffer);
-		ReleaseDC(Window,DeviceContext);
+		WriteToScreen(deviceContext,&globalScreenBuffer);
+		ReleaseDC(window,deviceContext);
 
 
 		/* Fixed DeltaTime Logic */
-		LARGE_INTEGER EndCounter;
-		QueryPerformanceCounter(&EndCounter);
-		LONGLONG ElapsedTicks = EndCounter.QuadPart - StartCounter.QuadPart;
-		float ElapsedSeconds = (float)ElapsedTicks / Frequency.QuadPart; // NOTE: use f64 when fps >= 144
-		if(ElapsedSeconds < DeltaTime){
-			DWORD SleepTimeMs = (int)((DeltaTime - ElapsedSeconds)*1000);
-			if(SleepIsGranular && SleepTimeMs > 0) Sleep(SleepTimeMs-1);
+		LARGE_INTEGER endCounter;
+		QueryPerformanceCounter(&endCounter);
+		LONGLONG elapsedTicks = endCounter.QuadPart - startCounter.QuadPart;
+		float elapsedSeconds = (float)elapsedTicks / frequency.QuadPart; // NOTE: use f64 when fps >= 144
+		if(elapsedSeconds < deltaTime){
+			DWORD sleepTimeMs = (int)((deltaTime - elapsedSeconds)*1000);
+			if(sleepIsGranular && sleepTimeMs > 0) Sleep(sleepTimeMs-1);
 
-			while(ElapsedSeconds < DeltaTime){
-				QueryPerformanceCounter(&EndCounter);
-				ElapsedTicks = EndCounter.QuadPart - StartCounter.QuadPart;
-				ElapsedSeconds = (float) ElapsedTicks/ (float)Frequency.QuadPart;
+			while(elapsedSeconds < deltaTime){
+				QueryPerformanceCounter(&endCounter);
+				elapsedTicks = endCounter.QuadPart - startCounter.QuadPart;
+				elapsedSeconds = (float) elapsedTicks/ (float)frequency.QuadPart;
 			}
 			/*
 			char buffer[256];
@@ -266,11 +266,11 @@ int WinMain(
 			OutputDebugStringA(buffer);
 			*/
 		}else OutputDebugStringA("Elapsed time is greater\n");
-		StartCounter = EndCounter;
+		startCounter = endCounter;
 	}
 	FreeRendererFunctions(&renderer);
 	// Un-used Variables 
-	PrevInstance;
+	prevInstance;
 	lpCmdLine;
 	nShowCmd;
 
