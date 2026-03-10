@@ -1,7 +1,6 @@
 #include <windows.h>
 #include <stdio.h>
 #include "renderer.h"
-//      3. hot reload code
 
 typedef struct{
 	BITMAPINFO bitmapInfo;

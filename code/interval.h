@@ -10,6 +10,13 @@ create_interval(f32 min, f32 max){
 	return (Interval) { min, max};
 }
 
+inline b32
+in_interval_range(Interval intvl,f32 value){
+	b32 result = FALSE;
+	if(value >= intvl.min_value && value <= intvl.max_value) result = TRUE;
+	return result;
+}
+
 inline f32
 clamp_interval(Interval intvl,f32 value){
 	f32 result = value;
