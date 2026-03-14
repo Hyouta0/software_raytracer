@@ -111,4 +111,11 @@ unit_vector_vec3(vec3 vector_0){
 						1.0f/length_vec3(vector_0));
 	return result;
 }
+
+inline vec3 
+normalize_vec3(vec3 vector_0){
+	vec3 result = {0};
+	result = scale_vec3(vector_0,1.0f/length_vec3(vector_0));
+	return result;
+}
 #endif

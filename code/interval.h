@@ -22,7 +22,7 @@ clamp_interval(Interval intvl,f32 value){
 	f32 result = value;
 	if(value < intvl.min_value) result = intvl.min_value;
 	if(value > intvl.max_value) result = intvl.max_value;
-	return value;
+	return result;
 }
 #endif
 

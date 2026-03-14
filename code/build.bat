@@ -7,7 +7,7 @@ IF NOT EXIST ..\build mkdir ..\build
 pushd ..\build
 del *.obj *.pdb *.ilk *.dll > NUL 2>NUL
 REM Build renderer DLL file
-cl %compiler_flags% /DEXPORT /LD /Fmrenderer.map ..\code\renderer.c ^
+cl %compiler_flags% /DEXPORT /DDEBUG /LD /Fmrenderer.map ..\code\renderer.c ^
 /link /OUT:renderer.dll /INCREMENTAL:NO /PDB:renderer_%random%.pdb
 REM Build Bibary File .exe
 cl %compiler_flags% /DIMPORT /DDEBUG /Fe:3d_software_renderer.exe ..\code\win32_platform.c ^

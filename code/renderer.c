@@ -73,7 +73,7 @@ add_light(Lights* world_light,Light light){
 }
 
 internal f32
-compute_lighting(Point p, vec3 normal,Lights* world_lights){
+compute_lighting(Point p, vec3 normal,vec3 v, f32 specular,Lights* world_lights){
 	f32 intensity = 0.0f;
 	for(i32 light_index = 0; light_index < world_lights->count_light; light_index++){
 
@@ -87,9 +87,22 @@ compute_lighting(Point p, vec3 normal,Lights* world_lights){
 			else light_dir = curr_light.direction;
 		}
 
+		// Diffuse
 		f32 dot_nl = dot_vec3(normal,light_dir);
 		if(dot_nl > 0){
 			intensity += curr_light.intensity * dot_nl/(length_vec3(normal) * length_vec3(light_dir));
+		}
+		// Specular
+		if(specular != -1.0f){
+			vec3 light_reflected = sub_vec3(
+										scale_vec3(normal
+												   ,2*dot_vec3(normal,light_dir))
+										,light_dir);
+			//working
+			f32 dot_rv = dot_vec3(light_reflected,v);
+			if(dot_rv > 0) 
+				intensity += curr_light.intensity * 
+							 (f32)pow(dot_rv/length_vec3(light_reflected)*length_vec3(v), specular);
 		}
 	}
 	return intensity;
@@ -100,8 +113,9 @@ compute_lighting(Point p, vec3 normal,Lights* world_lights){
 
 typedef struct{
 	Point center;
-	Color color;
 	f32 radius;
+	Color color;
+	f32 specular;
 }Sphere;
 
 typedef struct{
@@ -111,11 +125,22 @@ typedef struct{
 
 
 inline Sphere
+create_sphere_reflactive(Point center,f32 radius,Color color,f32 specular){
+	Sphere sphere;
+	sphere.center = center;
+	sphere.radius = radius;
+	sphere.color = color;
+	sphere.specular = specular;
+	return sphere;
+}
+
+inline Sphere
 create_sphere(Point center,f32 radius,Color color){
 	Sphere sphere;
 	sphere.center = center;
 	sphere.radius = radius;
 	sphere.color = color;
+	sphere.specular = -1.0f;
 	return sphere;
 }
 
@@ -132,7 +157,7 @@ add_sphere(Spheres* world,Sphere sphere){
 
 internal Color
 ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lights){
-	Color ray_color = {1.0f,1.0f,0.85f};
+	Color ray_color = {1.0f,1.0f,1.85f};
 	f32 min_t = INFINITY;
 	f32 a = dot_vec3(dir,dir);
 
@@ -156,8 +181,11 @@ ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lig
 				vec3 normal = sub_vec3(p,center);
 				normal = scale_vec3(normal,1/length_vec3(normal));
 
-				ray_color = scale_vec3(world->spheres[sphere_index].color
-									  ,compute_lighting(p,normal,world_lights));
+				f32 i = compute_lighting(p,normal,scale_vec3(dir,-1.0f)
+									  ,world->spheres[sphere_index].specular,world_lights);
+				assert(i > 0.0f);
+
+				ray_color = scale_vec3(world->spheres[sphere_index].color,i);
 				min_t = tmp_t;
 			}
 		}
@@ -220,9 +248,11 @@ update_and_render(Canvas* canvas){
 
 	Spheres world = {0};
 
-	Sphere sphere_one = create_sphere((Point){0,-1.0f,3.0f},1.0f,(Color){1.0f,0.0f,0.0f});
+	Sphere sphere_one = create_sphere_reflactive((Point){0,-1.0f,3.0f},1.0f
+												,(Color){1.0f,0.0f,0.0f},500.0f);
 	add_sphere(&world,sphere_one);
-	Sphere sphere_two = create_sphere((Point){2,0,4.0f},1.0f,(Color){0.0f,0.0f,1.0f});
+	Sphere sphere_two = create_sphere_reflactive((Point){2,0,4.0f},1.0f
+												,(Color){0.0f,0.0f,1.0f},500.0f);
 	add_sphere(&world,sphere_two);
 	Sphere sphere_three = create_sphere((Point){-2.0f,0,4.0f},1.0f,(Color){0.0f,1.0f,0.0f});
 	add_sphere(&world,sphere_three);
