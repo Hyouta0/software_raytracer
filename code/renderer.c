@@ -72,41 +72,7 @@ add_light(Lights* world_light,Light light){
 	return light_added;
 }
 
-internal f32
-compute_lighting(Point p, vec3 normal,vec3 v, f32 specular,Lights* world_lights){
-	f32 intensity = 0.0f;
-	for(i32 light_index = 0; light_index < world_lights->count_light; light_index++){
 
-		Light curr_light = world_lights->lights[light_index];
-		vec3 light_dir = {0};
-
-		if(curr_light.type == LIGHT_TYPE_AMBIENT){
-			intensity += curr_light.intensity;
-		}else{
-			if(curr_light.type == LIGHT_TYPE_POINT) light_dir = sub_vec3(curr_light.position,p);
-			else light_dir = curr_light.direction;
-		}
-
-		// Diffuse
-		f32 dot_nl = dot_vec3(normal,light_dir);
-		if(dot_nl > 0){
-			intensity += curr_light.intensity * dot_nl/(length_vec3(normal) * length_vec3(light_dir));
-		}
-		// Specular
-		if(specular != -1.0f){
-			vec3 light_reflected = sub_vec3(
-										scale_vec3(normal
-												   ,2*dot_vec3(normal,light_dir))
-										,light_dir);
-			//working
-			f32 dot_rv = dot_vec3(light_reflected,v);
-			if(dot_rv > 0) 
-				intensity += curr_light.intensity * 
-							 (f32)pow(dot_rv/length_vec3(light_reflected)*length_vec3(v), specular);
-		}
-	}
-	return intensity;
-}
 
 /* =============================== Sphere ============================ */
 #define MAX_SPHERES 1024
@@ -155,42 +121,123 @@ add_sphere(Spheres* world,Sphere sphere){
 }
 
 
-internal Color
-ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lights){
-	Color ray_color = {1.0f,1.0f,1.85f};
-	f32 min_t = INFINITY;
-	f32 a = dot_vec3(dir,dir);
+inline b32
+calculate_discriminant(Point origin,vec3 normal_ray_dir,Sphere sphere,f32* t1,f32* t2){
+	b32 is_point_on_sphere = FALSE;
+	vec3 oc = sub_vec3(origin,sphere.center);
 
-	for(i32 sphere_index = 0; sphere_index < world->sphere_count; sphere_index++){
-		Point center = world->spheres[sphere_index].center;
-		f32 radius   = world->spheres[sphere_index].radius;
+	f32 a = dot_vec3(normal_ray_dir,normal_ray_dir);
+	f32 b = 2*dot_vec3(oc,normal_ray_dir);
+	f32 c = dot_vec3(oc,oc) - sphere.radius*sphere.radius;
 
-		vec3 oc = sub_vec3(origin,center);
-		f32 b = 2 * dot_vec3(oc,dir);
-		f32 c = dot_vec3(oc,oc) - radius*radius;
-		f32 discriminant = b*b - 4*a*c;
+	f32 discriminant = b*b - 4*a*c;
+	if(discriminant >= 0){
+		is_point_on_sphere = TRUE;
+		discriminant = sqrt_f32(discriminant);
+		*t1 = (-b-discriminant) / (2*a);
+		*t2 = (-b+discriminant) / (2*a);
+	}
+	return is_point_on_sphere;
+}
 
-		if(discriminant >= 0 ){
-			f32 discriminant_sqrt = sqrt_f32(discriminant);			
-			f32 tmp_t = (-b-discriminant_sqrt) / (2*a);
-			if(!in_interval_range(intvl,tmp_t)) tmp_t = (-b+discriminant_sqrt) / (2*a);
+inline b32
+closest_intersection(Point origin,vec3 normal_ray_dir,Interval rendering_distance,
+		Spheres* world,f32* closest_t,Sphere* closest_sphere){
+	b32 found_intersection = FALSE;
 
-			if(in_interval_range(intvl,tmp_t) && tmp_t < min_t){
-
-				Point p = add_vec3(origin,scale_vec3(dir,tmp_t));
-				vec3 normal = sub_vec3(p,center);
-				normal = scale_vec3(normal,1/length_vec3(normal));
-
-				f32 i = compute_lighting(p,normal,scale_vec3(dir,-1.0f)
-									  ,world->spheres[sphere_index].specular,world_lights);
-				assert(i > 0.0f);
-
-				ray_color = scale_vec3(world->spheres[sphere_index].color,i);
-				min_t = tmp_t;
+	for(i32 sphere_idx = 0; sphere_idx < world->sphere_count; sphere_idx++){
+		f32 t1,t2;
+		if(calculate_discriminant(origin,normal_ray_dir,
+								  world->spheres[sphere_idx],&t1,&t2)){
+			if(*closest_t > t1 && in_interval_range(rendering_distance,t1)){
+				*closest_t = t1;
+				*closest_sphere = world->spheres[sphere_idx];
+				found_intersection = TRUE;
+			}else if(*closest_t > t2 && in_interval_range(rendering_distance,t2)){
+				*closest_t = t2;
+				*closest_sphere = world->spheres[sphere_idx];
+				found_intersection = TRUE;
 			}
 		}
 
 	}
+	return found_intersection;
+}
+
+internal f32
+compute_lighting(Point p, vec3 normal,vec3 v, f32 specular,Spheres* world,Lights* world_lights){
+	f32 intensity = 0.0f;
+	for(i32 light_index = 0; light_index < world_lights->count_light; light_index++){
+
+		Light curr_light = world_lights->lights[light_index];
+		vec3 light_dir = {0};
+		f32 t_max = 0.0f;
+
+		if(curr_light.type == LIGHT_TYPE_AMBIENT){
+			intensity += curr_light.intensity;
+		}else{
+			if(curr_light.type == LIGHT_TYPE_POINT){
+				light_dir = sub_vec3(curr_light.position,p);
+				t_max = 1.0f;
+			}else{
+				light_dir = curr_light.direction;
+				t_max = INFINITY;
+			}
+		}
+#if 1
+		// Shadow check
+		Interval shadow_dist = create_interval(0.001f,t_max);
+		Sphere shadow_sphere = {0};
+		f32 shadow_t = INFINITY;
+		if(closest_intersection(p,light_dir,shadow_dist
+					,world,&shadow_t,&shadow_sphere)) continue;
+#else 
+		world;
+#endif
+
+		// Diffuse
+		f32 dot_nl = dot_vec3(normal,light_dir);
+		if(dot_nl > 0){
+			intensity += curr_light.intensity * dot_nl/(length_vec3(normal) * length_vec3(light_dir));
+		}
+		// Specular
+		if(specular != -1.0f){
+			vec3 light_reflected = sub_vec3(
+										scale_vec3(normal
+												   ,2*dot_vec3(normal,light_dir))
+										,light_dir);
+			//working
+			f32 dot_rv = dot_vec3(light_reflected,v);
+			if(dot_rv > 0) 
+				intensity += curr_light.intensity * 
+							 (f32)pow(dot_rv/length_vec3(light_reflected)*length_vec3(v), specular);
+		}
+	}
+	return intensity;
+}
+
+
+internal Color
+ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lights){
+	f32 min_t = INFINITY;
+	Sphere closest_sphere = {0};
+	vec3 normal_ray_dir = normalize_vec3(dir);
+
+	if(!closest_intersection(origin,normal_ray_dir,intvl
+							,world,&min_t,&closest_sphere)){
+		return (Color){1.0f,1.0f,0.85f};
+	}
+
+
+	Point p = add_vec3(origin,scale_vec3(normal_ray_dir,min_t));
+	vec3 n  = sub_vec3(p,closest_sphere.center);
+	n = normalize_vec3(n);
+
+	f32 intensity = compute_lighting(p,n,scale_vec3(normal_ray_dir,-1.0f)
+						  ,closest_sphere.specular,world,world_lights);
+
+	Color ray_color = scale_vec3(closest_sphere.color,intensity);
+
 	return ray_color;
 }
 /* ==================================== Renderer ===================== */
@@ -254,9 +301,11 @@ update_and_render(Canvas* canvas){
 	Sphere sphere_two = create_sphere_reflactive((Point){2,0,4.0f},1.0f
 												,(Color){0.0f,0.0f,1.0f},500.0f);
 	add_sphere(&world,sphere_two);
-	Sphere sphere_three = create_sphere((Point){-2.0f,0,4.0f},1.0f,(Color){0.0f,1.0f,0.0f});
+	Sphere sphere_three = create_sphere_reflactive((Point){-2.0f,0,4.0f},1.0f
+												 ,(Color){0.0f,1.0f,0.0f},10.0f);
 	add_sphere(&world,sphere_three);
-	Sphere sphere_four = create_sphere((Point){0,-5001.0f,0},5000.0f,(Color){1.0f,1.0f,0});
+	Sphere sphere_four = create_sphere_reflactive((Point){0,-5001.0f,0},5000.0f
+												,(Color){1.0f,1.0f,0},1000.0f);
 	add_sphere(&world,sphere_four);
 
 	
