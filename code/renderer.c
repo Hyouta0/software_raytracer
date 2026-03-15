@@ -82,6 +82,7 @@ typedef struct{
 	f32 radius;
 	Color color;
 	f32 specular;
+	f32 reflective;
 }Sphere;
 
 typedef struct{
@@ -91,12 +92,13 @@ typedef struct{
 
 
 inline Sphere
-create_sphere_reflactive(Point center,f32 radius,Color color,f32 specular){
+create_sphere_reflactive(Point center,f32 radius,Color color,f32 specular,f32 reflective){
 	Sphere sphere;
 	sphere.center = center;
 	sphere.radius = radius;
 	sphere.color = color;
 	sphere.specular = specular;
+	sphere.reflective = reflective;
 	return sphere;
 }
 
@@ -107,6 +109,7 @@ create_sphere(Point center,f32 radius,Color color){
 	sphere.radius = radius;
 	sphere.color = color;
 	sphere.specular = -1.0f;
+	sphere.reflective = 0.0f;
 	return sphere;
 }
 
@@ -216,16 +219,21 @@ compute_lighting(Point p, vec3 normal,vec3 v, f32 specular,Spheres* world,Lights
 	return intensity;
 }
 
+inline vec3
+reflect_ray(vec3 r, vec3 n){
+	return sub_vec3(scale_vec3(n,2*dot_vec3(n,r)) ,r);
+}
+
 
 internal Color
-ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lights){
+trace_ray(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lights,i32 recursion_depth){
 	f32 min_t = INFINITY;
 	Sphere closest_sphere = {0};
 	vec3 normal_ray_dir = normalize_vec3(dir);
 
 	if(!closest_intersection(origin,normal_ray_dir,intvl
 							,world,&min_t,&closest_sphere)){
-		return (Color){1.0f,1.0f,0.85f};
+		return (Color){0,0,0};//{1.0f,1.0f,0.85f};
 	}
 
 
@@ -236,9 +244,22 @@ ray_tracer(Point origin,vec3 dir,Interval intvl,Spheres* world,Lights* world_lig
 	f32 intensity = compute_lighting(p,n,scale_vec3(normal_ray_dir,-1.0f)
 						  ,closest_sphere.specular,world,world_lights);
 
-	Color ray_color = scale_vec3(closest_sphere.color,intensity);
+	Color local_color = scale_vec3(closest_sphere.color,intensity);
 
-	return ray_color;
+	// If we hit the recursion limit or the object is not reflective, we're done
+	f32 r = closest_sphere.reflective;
+	if(recursion_depth <= 0 || r <= 0.0f){
+		return local_color;
+	}
+	// Compute the reflected color
+	vec3 reflected_ray = reflect_ray(scale_vec3(normal_ray_dir,-1.0f),n);
+	Interval rendring_dist_of_reflection = create_interval(0.001f,INFINITY);
+	Point reflection_origin = add_vec3(p,scale_vec3(n,0.001f));
+
+	Color reflected_color = trace_ray(reflection_origin,reflected_ray,rendring_dist_of_reflection
+									  ,world,world_lights,recursion_depth-1);
+
+	return add_vec3(scale_vec3(local_color,(1.0f - r)),scale_vec3(reflected_color,r));
 }
 /* ==================================== Renderer ===================== */
 
@@ -296,16 +317,16 @@ update_and_render(Canvas* canvas){
 	Spheres world = {0};
 
 	Sphere sphere_one = create_sphere_reflactive((Point){0,-1.0f,3.0f},1.0f
-												,(Color){1.0f,0.0f,0.0f},500.0f);
+												,(Color){1.0f,0.0f,0.0f},500.0f,0.2f);
 	add_sphere(&world,sphere_one);
 	Sphere sphere_two = create_sphere_reflactive((Point){2,0,4.0f},1.0f
-												,(Color){0.0f,0.0f,1.0f},500.0f);
+												,(Color){0.0f,0.0f,1.0f},500.0f,0.3f);
 	add_sphere(&world,sphere_two);
 	Sphere sphere_three = create_sphere_reflactive((Point){-2.0f,0,4.0f},1.0f
-												 ,(Color){0.0f,1.0f,0.0f},10.0f);
+												 ,(Color){0.0f,1.0f,0.0f},10.0f,0.4f);
 	add_sphere(&world,sphere_three);
 	Sphere sphere_four = create_sphere_reflactive((Point){0,-5001.0f,0},5000.0f
-												,(Color){1.0f,1.0f,0},1000.0f);
+												,(Color){1.0f,1.0f,0},1000.0f,0.5f);
 	add_sphere(&world,sphere_four);
 
 	
@@ -317,7 +338,7 @@ update_and_render(Canvas* canvas){
 			vec3 dir = {viewport_x,viewport_y,viewport_distance};
 
 			Interval intvl = create_interval(1,INFINITY);
-			Color color = ray_tracer(camera,dir,intvl,&world,&world_lights);
+			Color color = trace_ray(camera,dir,intvl,&world,&world_lights,3);
 			put_pixel(canvas,color,canvas_x,canvas_y);
 		}
 	}
